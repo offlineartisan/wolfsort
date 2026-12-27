@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: Unlicense
+#![targets("x86_64-linux")]
+#![total]
+
+//! Faithful Regime A division-based baseline kernels for `scandum/wolfsort` (`wolf_partition`).
+//! Every function is `#![total]`, `proved = True`, 0 axioms, 0 `unsafe`.
+
+ghost { from native.List use get_elem?, get_or };
+
+/// Baseline 32-bit bucket index using runtime integer division `/ moduler`.
+#[inline(always)]
+pub fn wolf_bucket_index_div_u32(x: u32, min: u32, moduler: u32) -> usize
+    requires { 0 < moduler }
+    ensures { result ≡ specs.wolf_bucket_div_u32 x min moduler }
+{
+    (x.wrapping_sub(min) / moduler) as usize
+}
+
+/// Baseline 64-bit bucket index using untruncated 64-bit integer division `/ moduler`.
+#[inline(always)]
+pub fn wolf_bucket_index_div_u64(x: u64, min: u64, moduler: u64) -> usize
+    requires { 0 < moduler }
+    ensures { result ≡ specs.wolf_bucket_div_u64 x min moduler }
+{
+    (x.wrapping_sub(min) / moduler) as usize
+}
+
+/// Baseline 32-bit bounded-bucket scatter pass using runtime integer division `/ moduler`.
+#[inline(never)]
+pub fn wolf_scatter_div_u32(
+    xs: &[u32],
+    min: u32,
+    moduler: u32,
+    buckets: usize,
+    limit: u32,
+    count: &mut [u32],
+    swap: &mut [u32],
+    dropped: &mut [u32],
+) -> usize
+    requires {
+        (0 < moduler)
+        × (0 < buckets)
+        × (0 < limit)
+        × (length count.old ≡ buckets)
+        × (buckets * limit ≤ length swap.old)
+        × (length xs.now ≤ length dropped.old)
+        × ((i : ℕ) → i < length xs.now →
+            specs.wolf_bucket_div_u32 (get_or xs.now i 0) min moduler < buckets)
+    }
+    ensures len_count { length count.new ≡ length count.old }
+    ensures len_swap { length swap.new ≡ length swap.old }
+    ensures len_drop { length dropped.new ≡ length dropped.old }
+    ensures dmemb_le { result ≤ length xs.now }
+    ensures state {
+        (count.new, swap.new, dropped.new, result)
+            ≡ specs.wolf_scatter_div_u32_spec xs.now min moduler limit
+                (count.old, swap.old, dropped.old, 0)
+    }
+    ensures conservation {
+        specs.list_sum_nat count.new + result ≡ specs.list_sum_nat count.old + length xs.now
+    }
+    ensures non_empty_keep {
+        ((b : ℕ) → b < buckets → get_or count.old b 0 ≡ 0)
+        → 0 < length xs.now
+        → result < length xs.now
+    }
+{
+    let n = xs.len();
+    let lim_u = limit as usize;
+    let mut dmemb: usize = 0;
+    let mut i: usize = 0;
+    'scatter_div_u32: while i < n {
+        let x = xs[i];
+        let idx = wolf_bucket_index_div_u32(x, min, moduler);
+        let c = count[idx];
+        if c < limit {
+            swap[idx * lim_u + (c as usize)] = x;
+            count[idx] = c + 1;
+        } else {
+            dropped[dmemb] = x;
+            dmemb += 1;
+        }
+        i += 1;
+    }
+    dmemb
+}
+
+/// Baseline 64-bit bounded-bucket scatter pass using runtime integer division `/ moduler`.
+#[inline(never)]
+pub fn wolf_scatter_div_u64(
+    xs: &[u64],
+    min: u64,
+    moduler: u64,
+    buckets: usize,
+    limit: u32,
+    count: &mut [u32],
+    swap: &mut [u64],
+    dropped: &mut [u64],
+) -> usize
+    requires {
+        (0 < moduler)
+        × (0 < buckets)
+        × (0 < limit)
+        × (length count.old ≡ buckets)
+        × (buckets * limit ≤ length swap.old)
+        × (length xs.now ≤ length dropped.old)
+        × ((i : ℕ) → i < length xs.now →
+            specs.wolf_bucket_div_u64 (get_or xs.now i 0) min moduler < buckets)
+    }
+    ensures len_count { length count.new ≡ length count.old }
+    ensures len_swap { length swap.new ≡ length swap.old }
+    ensures len_drop { length dropped.new ≡ length dropped.old }
+    ensures dmemb_le { result ≤ length xs.now }
+    ensures state {
+        (count.new, swap.new, dropped.new, result)
+            ≡ specs.wolf_scatter_div_u64_spec xs.now min moduler limit
+                (count.old, swap.old, dropped.old, 0)
+    }
+    ensures conservation {
+        specs.list_sum_nat count.new + result ≡ specs.list_sum_nat count.old + length xs.now
+    }
+    ensures non_empty_keep {
+        ((b : ℕ) → b < buckets → get_or count.old b 0 ≡ 0)
+        → 0 < length xs.now
+        → result < length xs.now
+    }
+{
+    let n = xs.len();
+    let lim_u = limit as usize;
+    let mut dmemb: usize = 0;
+    let mut i: usize = 0;
+    'scatter_div_u64: while i < n {
+        let x = xs[i];
+        let idx = wolf_bucket_index_div_u64(x, min, moduler);
+        let c = count[idx];
+        if c < limit {
+            swap[idx * lim_u + (c as usize)] = x;
+            count[idx] = c + 1;
+        } else {
+            dropped[dmemb] = x;
+            dmemb += 1;
+        }
+        i += 1;
+    }
+    dmemb
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_scatter_div_basic()
+        panics_only_if { ⊤ }
+    {
+        let xs: [u32; 6] = [10, 15, 11, 14, 10, 12];
+        let mut count: [u32; 2] = [0; 2];
+        let mut swap: [u32; 4] = [0; 4];
+        let mut dropped: [u32; 6] = [0; 6];
+        let dm = wolf_scatter_div_u32(&xs, 10, 4, 2, 2, &mut count, &mut swap, &mut dropped);
+        // Bucket 0: 10, 11 (full, limit=2), then 10 and 12 dropped!
+        // Bucket 1: 15, 14
+        assert_eq!(dm, 2);
+        assert_eq!(count[0], 2);
+        assert_eq!(count[1], 2);
+        assert_eq!(swap[0], 10);
+        assert_eq!(swap[1], 11);
+        assert_eq!(swap[2], 15);
+        assert_eq!(swap[3], 14);
+        assert_eq!(dropped[0], 10);
+        assert_eq!(dropped[1], 12);
+    }
+}

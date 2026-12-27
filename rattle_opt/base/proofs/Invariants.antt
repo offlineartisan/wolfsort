@@ -1,0 +1,44 @@
+-- SPDX-License-Identifier: Unlicense
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.wolfsort_base.crate.given use
+    wolf_scatter_div_u32-given, wolf_scatter_div_u64-given
+from Rattle.wolfsort_base.specs use
+    list_sum_nat, wolf_scatter_div_u32_spec, wolf_scatter_div_u64_spec
+from RattleGenerated.Prelude use length, take, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_or
+
+abbrev pub wolf_scatter_div_u32 {𝓁} : wolf_scatter_div_u32-given {𝓁, _}
+wolf_scatter_div_u32 = record {
+  scatter_div_u32 = λ now.
+    (now.i ≤ length now.args.xs.now)
+    × (now.dmemb ≤ now.i)
+    × (length now.count.old ≡ length now.args.count.old)
+    × (length now.swap.old ≡ length now.args.swap.old)
+    × (length now.dropped.old ≡ length now.args.dropped.old)
+    × ((now.count.old, now.swap.old, now.dropped.old, now.dmemb)
+        ≡ wolf_scatter_div_u32_spec (take now.i now.args.xs.now) now.args.min now.args.moduler now.args.limit
+            (now.args.count.old, now.args.swap.old, now.args.dropped.old, 0))
+    × (list_sum_nat now.count.old + now.dmemb ≡ list_sum_nat now.args.count.old + now.i)
+    × (((b : ℕ) → b < now.args.buckets → get_or now.args.count.old b 0 ≡ 0)
+        → 0 < now.i → now.dmemb < now.i);
+  scatter_div_u32-measure = λ now. length now.args.xs - now.i;
+}
+
+abbrev pub wolf_scatter_div_u64 {𝓁} : wolf_scatter_div_u64-given {𝓁, _}
+wolf_scatter_div_u64 = record {
+  scatter_div_u64 = λ now.
+    (now.i ≤ length now.args.xs.now)
+    × (now.dmemb ≤ now.i)
+    × (length now.count.old ≡ length now.args.count.old)
+    × (length now.swap.old ≡ length now.args.swap.old)
+    × (length now.dropped.old ≡ length now.args.dropped.old)
+    × ((now.count.old, now.swap.old, now.dropped.old, now.dmemb)
+        ≡ wolf_scatter_div_u64_spec (take now.i now.args.xs.now) now.args.min now.args.moduler now.args.limit
+            (now.args.count.old, now.args.swap.old, now.args.dropped.old, 0))
+    × (list_sum_nat now.count.old + now.dmemb ≡ list_sum_nat now.args.count.old + now.i)
+    × (((b : ℕ) → b < now.args.buckets → get_or now.args.count.old b 0 ≡ 0)
+        → 0 < now.i → now.dmemb < now.i);
+  scatter_div_u64-measure = λ now. length now.args.xs - now.i;
+}

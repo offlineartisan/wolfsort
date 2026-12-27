@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: Unlicense
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI FFI bridge exporting verified `wolfsort_base` and `wolfsort_opt` kernels
+//! for direct C parity and benchmark verification.
+
+ghost { from native.List use get_or };
+ghost { from Rattle.wolfsort_base.specs use wolf_bucket_div_u32, wolf_bucket_div_u64 };
+
+use wolfsort_base::{wolf_scatter_div_u32, wolf_scatter_div_u64};
+use wolfsort_opt::{
+    wolf_choose_params_u32, wolf_choose_params_u64, wolf_scatter_shift_u32, wolf_scatter_shift_u64,
+    wolf_signed_diff_i32, wolf_signed_diff_i64,
+};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wolfsort_rattle_choose_params_u32(
+    nmemb: usize,
+    range: u32,
+    out_shift: &mut [u32],
+    out_buckets: &mut [usize],
+    out_limit: &mut [u32],
+)
+    requires {
+        (32 ≤ nmemb) × (nmemb < 1073741824)
+        × (1 ≤ length out_shift.old)
+        × (1 ≤ length out_buckets.old)
+        × (1 ≤ length out_limit.old)
+    }
+{
+    let (sh, b, lim) = wolf_choose_params_u32(nmemb, range);
+    out_shift[0] = sh;
+    out_buckets[0] = b;
+    out_limit[0] = lim;
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wolfsort_rattle_choose_params_u64(
+    nmemb: usize,
+    range: u64,
+    out_shift: &mut [u32],
+    out_buckets: &mut [usize],
+    out_limit: &mut [u32],
+)
+    requires {
+        (32 ≤ nmemb) × (nmemb < 1073741824)
+        × (1 ≤ length out_shift.old)
+        × (1 ≤ length out_buckets.old)
+        × (1 ≤ length out_limit.old)
+    }
+{
+    let (sh, b, lim) = wolf_choose_params_u64(nmemb, range);
+    out_shift[0] = sh;
+    out_buckets[0] = b;
+    out_limit[0] = lim;
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wolfsort_rattle_signed_diff_i32(x: i32, min: i32) -> u32
+    requires { min ≤ℤ x }
+{
+    wolf_signed_diff_i32(x, min)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wolfsort_rattle_signed_diff_i64(x: i64, min: i64) -> u64
+    requires { min ≤ℤ x }
+{
+    wolf_signed_diff_i64(x, min)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wolfsort_rattle_scatter_div_u32(
+    xs: &[u32],
+    min: u32,
+    moduler: u32,
+    buckets: usize,
+    limit: u32,
+    count: &mut [u32],
+    swap: &mut [u32],
+    dropped: &mut [u32],
+) -> usize
+    requires {
+        (0 < moduler)
+        × (0 < buckets)
+        × (0 < limit)
+        × (length count.old ≡ buckets)
+        × (buckets * limit ≤ length swap.old)
+        × (length xs.now ≤ length dropped.old)
+        × ((i : ℕ) → i < length xs.now →
+            wolf_bucket_div_u32 (get_or xs.now i 0) min moduler < buckets)
+    }
+{
+    wolf_scatter_div_u32(xs, min, moduler, buckets, limit, count, swap, dropped)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wolfsort_rattle_scatter_shift_u32(
+    xs: &[u32],
+    min: u32,
+    shift: u32,
+    buckets: usize,
+    limit: u32,
+    count: &mut [u32],
+    swap: &mut [u32],
+    dropped: &mut [u32],
+) -> usize
+    requires {
+        (shift < 32)
+        × (0 < buckets)
+        × (0 < limit)
+        × (length count.old ≡ buckets)
+        × (buckets * limit ≤ length swap.old)
+        × (length xs.now ≤ length dropped.old)
+        × ((i : ℕ) → i < length xs.now →
+            wolf_bucket_div_u32 (get_or xs.now i 0) min (2 ^ shift) < buckets)
+    }
+{
+    wolf_scatter_shift_u32(xs, min, shift, buckets, limit, count, swap, dropped)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wolfsort_rattle_scatter_div_u64(
+    xs: &[u64],
+    min: u64,
+    moduler: u64,
+    buckets: usize,
+    limit: u32,
+    count: &mut [u32],
+    swap: &mut [u64],
+    dropped: &mut [u64],
+) -> usize
+    requires {
+        (0 < moduler)
+        × (0 < buckets)
+        × (0 < limit)
+        × (length count.old ≡ buckets)
+        × (buckets * limit ≤ length swap.old)
+        × (length xs.now ≤ length dropped.old)
+        × ((i : ℕ) → i < length xs.now →
+            wolf_bucket_div_u64 (get_or xs.now i 0) min moduler < buckets)
+    }
+{
+    wolf_scatter_div_u64(xs, min, moduler, buckets, limit, count, swap, dropped)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wolfsort_rattle_scatter_shift_u64(
+    xs: &[u64],
+    min: u64,
+    shift: u32,
+    buckets: usize,
+    limit: u32,
+    count: &mut [u32],
+    swap: &mut [u64],
+    dropped: &mut [u64],
+) -> usize
+    requires {
+        (shift < 64)
+        × (0 < buckets)
+        × (0 < limit)
+        × (length count.old ≡ buckets)
+        × (buckets * limit ≤ length swap.old)
+        × (length xs.now ≤ length dropped.old)
+        × ((i : ℕ) → i < length xs.now →
+            wolf_bucket_div_u64 (get_or xs.now i 0) min (2 ^ shift) < buckets)
+    }
+{
+    wolf_scatter_shift_u64(xs, min, shift, buckets, limit, count, swap, dropped)
+}

@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: Unlicense
+#![targets("x86_64-linux")]
+#![total]
+
+//! Verified Regime A optimized kernels for `scandum/wolfsort` (`wolf_partition`):
+//! - `wolf_choose_params_u32` / `wolf_choose_params_u64`: power-of-2 shift & bucket-limit
+//!   selection proving `shift < width`, `1 <= buckets <= nmemb`, and `limit >= 4`.
+//! - `wolf_signed_diff_i32` / `wolf_signed_diff_i64`: UB-free two's-complement unsigned
+//!   distance equal to exact integer `x - min` across `[INT_MIN, INT_MAX]` / `[LLONG_MIN, LLONG_MAX]`.
+//! - `wolf_bucket_index_shift_u32` / `wolf_bucket_index_shift_u64`: `>> shift` proved
+//!   bit-exact equal to `/ (2 ^ shift)`.
+//! - `wolf_scatter_shift_u32` / `wolf_scatter_shift_u64`: shift-based bounded-bucket scatter
+//!   proved bit-exact equal to `wolfsort_base::wolf_scatter_div_{u32,u64}` for `moduler = 2 ^ shift`.
+
+ghost { from native.List use get_or };
+
+/// Select `(shift, buckets, limit)` for 32-bit `wolf_partition`.
+/// Proves `shift <= 29 < 32`, `1 <= buckets <= nmemb`, `buckets == range / 2^shift + 1`,
+/// and `limit == (nmemb / buckets) * 4 >= 4` (preventing zero-limit heap underflow).
+#[inline(never)]
+pub fn wolf_choose_params_u32(nmemb: usize, range: u32) -> (u32, usize, u32)
+    requires { (32 ≤ nmemb) × (nmemb < 1073741824) }
+    ensures shift_bound { result.0 ≤ 29 }
+    ensures buckets_pos { 0 < result.1 }
+    ensures buckets_le_n { result.1 ≤ nmemb }
+    ensures buckets_exact { result.1 ≡ range / 2 ^ result.0 + 1 }
+    ensures limit_ge4 { 4 ≤ result.2 }
+    ensures limit_exact { result.2 ≡ (nmemb / result.1) * 4 }
+    ensures direct_branch {
+        (specs.wolf_is_direct nmemb range ≡ true → result.0 ≡ 0)
+        × (specs.wolf_is_direct nmemb range ≡ false → 2 ≤ result.0)
+    }
+{
+    let range_u = range as usize;
+    let shift: u32;
+    let buckets: usize;
+    if ((range >> 16) == 0 && range_u < nmemb) || range_u <= nmemb / 4 {
+        buckets = range_u + 1;
+        shift = 0;
+    } else {
+        let target: usize = if nmemb <= 4 * 65536 { nmemb / 4 } else { 1024 };
+        let q: u32 = (range_u / target) as u32;
+        let mut s: u32 = 2;
+        'find_shift_u32: while s < 29 && (1u32 << s) <= q {
+            s += 1;
+        }
+        shift = s;
+        buckets = ((range >> shift) as usize) + 1;
+    }
+    let limit: u32 = ((nmemb / buckets) * 4) as u32;
+    (shift, buckets, limit)
+}
+
+/// Select `(shift, buckets, limit)` for 64-bit `wolf_partition`.
+/// Proves `shift <= 61 < 64`, `1 <= buckets <= nmemb`, `buckets == range / 2^shift + 1`,
+/// and `limit == (nmemb / buckets) * 4 >= 4` (eliminating 32-bit truncation & zero-limit underflow).
+#[inline(never)]
+pub fn wolf_choose_params_u64(nmemb: usize, range: u64) -> (u32, usize, u32)
+    requires { (32 ≤ nmemb) × (nmemb < 1073741824) }
+    ensures shift_bound { result.0 ≤ 61 }
+    ensures buckets_pos { 0 < result.1 }
+    ensures buckets_le_n { result.1 ≤ nmemb }
+    ensures buckets_exact { result.1 ≡ range / 2 ^ result.0 + 1 }
+    ensures limit_ge4 { 4 ≤ result.2 }
+    ensures limit_exact { result.2 ≡ (nmemb / result.1) * 4 }
+    ensures direct_branch {
+        (specs.wolf_is_direct nmemb range ≡ true → result.0 ≡ 0)
+        × (specs.wolf_is_direct nmemb range ≡ false → 2 ≤ result.0)
+    }
+{
+    let range_u = range as usize;
+    let shift: u32;
+    let buckets: usize;
+    if ((range >> 16) == 0 && range_u < nmemb) || range_u <= nmemb / 4 {
+        buckets = range_u + 1;
+        shift = 0;
+    } else {
+        let target: usize = if nmemb <= 4 * 65536 { nmemb / 4 } else { 1024 };
+        let q: u64 = range / (target as u64);
+        let mut s: u32 = 2;
+        'find_shift_u64: while s < 61 && (1u64 << s) <= q {
+            s += 1;
+        }
+        shift = s;
+        buckets = ((range >> shift) as usize) + 1;
+    }
+    let limit: u32 = ((nmemb / buckets) * 4) as u32;
+    (shift, buckets, limit)
+}
+
+/// UB-free 32-bit signed-to-unsigned wrap-around distance: exact `x - min` across `[INT_MIN, INT_MAX]`.
+#[inline(always)]
+pub fn wolf_signed_diff_i32(x: i32, min: i32) -> u32
+    requires { min ≤ℤ x }
+    ensures { pos result ≡ x -ℤ min }
+{
+    x.cast_unsigned().wrapping_sub(min.cast_unsigned())
+}
+
+/// UB-free 64-bit signed-to-unsigned wrap-around distance: exact `x - min` across `[LLONG_MIN, LLONG_MAX]`.
+#[inline(always)]
+pub fn wolf_signed_diff_i64(x: i64, min: i64) -> u64
+    requires { min ≤ℤ x }
+    ensures { pos result ≡ x -ℤ min }
+{
+    x.cast_unsigned().wrapping_sub(min.cast_unsigned())
+}
+
+/// Optimized 32-bit bucket index using `>> shift`, proved bit-exact equal to `/ (2 ^ shift)`.
+#[inline(always)]
+pub fn wolf_bucket_index_shift_u32(x: u32, min: u32, shift: u32) -> usize
+    requires { shift < 32 }
+    ensures { result ≡ specs.wolf_bucket_div_u32 x min (2 ^ shift) }
+{
+    (x.wrapping_sub(min) >> shift) as usize
+}
+
+/// Optimized 64-bit bucket index using `>> shift`, proved bit-exact equal to `/ (2 ^ shift)`.
+#[inline(always)]
+pub fn wolf_bucket_index_shift_u64(x: u64, min: u64, shift: u32) -> usize
+    requires { shift < 64 }
+    ensures { result ≡ specs.wolf_bucket_div_u64 x min (2 ^ shift) }
+{
+    (x.wrapping_sub(min) >> shift) as usize
+}
+
+/// Optimized 32-bit bounded-bucket scatter pass using `>> shift`, proved bit-exact equal
+/// to `wolfsort_base::wolf_scatter_div_u32` for `moduler = 2 ^ shift`.
+#[inline(never)]
+pub fn wolf_scatter_shift_u32(
+    xs: &[u32],
+    min: u32,
+    shift: u32,
+    buckets: usize,
+    limit: u32,
+    count: &mut [u32],
+    swap: &mut [u32],
+    dropped: &mut [u32],
+) -> usize
+    requires {
+        (shift < 32)
+        × (0 < buckets)
+        × (0 < limit)
+        × (length count.old ≡ buckets)
+        × (buckets * limit ≤ length swap.old)
+        × (length xs.now ≤ length dropped.old)
+        × ((i : ℕ) → i < length xs.now →
+            specs.wolf_bucket_div_u32 (get_or xs.now i 0) min (2 ^ shift) < buckets)
+    }
+    ensures len_count { length count.new ≡ length count.old }
+    ensures len_swap { length swap.new ≡ length swap.old }
+    ensures len_drop { length dropped.new ≡ length dropped.old }
+    ensures dmemb_le { result ≤ length xs.now }
+    ensures state {
+        (count.new, swap.new, dropped.new, result)
+            ≡ specs.wolf_scatter_div_u32_spec xs.now min (2 ^ shift) limit
+                (count.old, swap.old, dropped.old, 0)
+    }
+    ensures conservation {
+        specs.list_sum_nat count.new + result ≡ specs.list_sum_nat count.old + length xs.now
+    }
+    ensures non_empty_keep {
+        ((b : ℕ) → b < buckets → get_or count.old b 0 ≡ 0)
+        → 0 < length xs.now
+        → result < length xs.now
+    }
+{
+    let n = xs.len();
+    let lim_u = limit as usize;
+    let mut dmemb: usize = 0;
+    let mut i: usize = 0;
+    'scatter_shift_u32: while i < n {
+        let x = xs[i];
+        let idx = wolf_bucket_index_shift_u32(x, min, shift);
+        let c = count[idx];
+        if c < limit {
+            swap[idx * lim_u + (c as usize)] = x;
+            count[idx] = c + 1;
+        } else {
+            dropped[dmemb] = x;
+            dmemb += 1;
+        }
+        i += 1;
+    }
+    dmemb
+}
+
+/// Optimized 64-bit bounded-bucket scatter pass using `>> shift`, proved bit-exact equal
+/// to `wolfsort_base::wolf_scatter_div_u64` for `moduler = 2 ^ shift`.
+#[inline(never)]
+pub fn wolf_scatter_shift_u64(
+    xs: &[u64],
+    min: u64,
+    shift: u32,
+    buckets: usize,
+    limit: u32,
+    count: &mut [u32],
+    swap: &mut [u64],
+    dropped: &mut [u64],
+) -> usize
+    requires {
+        (shift < 64)
+        × (0 < buckets)
+        × (0 < limit)
+        × (length count.old ≡ buckets)
+        × (buckets * limit ≤ length swap.old)
+        × (length xs.now ≤ length dropped.old)
+        × ((i : ℕ) → i < length xs.now →
+            specs.wolf_bucket_div_u64 (get_or xs.now i 0) min (2 ^ shift) < buckets)
+    }
+    ensures len_count { length count.new ≡ length count.old }
+    ensures len_swap { length swap.new ≡ length swap.old }
+    ensures len_drop { length dropped.new ≡ length dropped.old }
+    ensures dmemb_le { result ≤ length xs.now }
+    ensures state {
+        (count.new, swap.new, dropped.new, result)
+            ≡ specs.wolf_scatter_div_u64_spec xs.now min (2 ^ shift) limit
+                (count.old, swap.old, dropped.old, 0)
+    }
+    ensures conservation {
+        specs.list_sum_nat count.new + result ≡ specs.list_sum_nat count.old + length xs.now
+    }
+    ensures non_empty_keep {
+        ((b : ℕ) → b < buckets → get_or count.old b 0 ≡ 0)
+        → 0 < length xs.now
+        → result < length xs.now
+    }
+{
+    let n = xs.len();
+    let lim_u = limit as usize;
+    let mut dmemb: usize = 0;
+    let mut i: usize = 0;
+    'scatter_shift_u64: while i < n {
+        let x = xs[i];
+        let idx = wolf_bucket_index_shift_u64(x, min, shift);
+        let c = count[idx];
+        if c < limit {
+            swap[idx * lim_u + (c as usize)] = x;
+            count[idx] = c + 1;
+        } else {
+            dropped[dmemb] = x;
+            dmemb += 1;
+        }
+        i += 1;
+    }
+    dmemb
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wolfsort_base::{wolf_scatter_div_u32, wolf_scatter_div_u64};
+
+    #[test]
+    fn test_params_and_signed_diff()
+        panics_only_if { ⊤ }
+    {
+        // Zero-limit regression case: nmemb = 1000, range = 5000 (range < 65536 but range >= nmemb)
+        let (sh, b, lim) = wolf_choose_params_u32(1000, 5000);
+        assert!(sh >= 2);
+        assert!(b <= 1000);
+        assert!(lim >= 4);
+
+        // Full 32-bit and 64-bit ranges
+        let (sh32, b32, lim32) = wolf_choose_params_u32(100000, u32::MAX);
+        assert!(sh32 <= 29);
+        assert!(b32 <= 100000);
+        assert!(lim32 >= 4);
+
+        let (sh64, b64, lim64) = wolf_choose_params_u64(10000, (1u64 << 33) + 12345u64);
+        assert!(sh64 <= 61);
+        assert!(b64 <= 10000);
+        assert!(lim64 >= 4);
+
+        // Signed full-range extremes (INT_MIN..INT_MAX, LLONG_MIN..LLONG_MAX)
+        assert_eq!(wolf_signed_diff_i32(i32::MAX, i32::MIN), u32::MAX);
+        assert_eq!(wolf_signed_diff_i64(i64::MAX, i64::MIN), u64::MAX);
+    }
+
+    #[test]
+    fn test_scatter_shift_matches_div()
+        panics_only_if { ⊤ }
+    {
+        // 32-bit exact parity
+        let xs: [u32; 8] = [100, 115, 101, 114, 100, 102, 103, 109];
+        let mut c0: [u32; 4] = [0; 4];
+        let mut s0: [u32; 8] = [0; 8];
+        let mut d0: [u32; 8] = [0; 8];
+        let mut c1: [u32; 4] = [0; 4];
+        let mut s1: [u32; 8] = [0; 8];
+        let mut d1: [u32; 8] = [0; 8];
+        let dm0 = wolf_scatter_div_u32(&xs, 100, 4, 4, 2, &mut c0, &mut s0, &mut d0);
+        let dm1 = wolf_scatter_shift_u32(&xs, 100, 2, 4, 2, &mut c1, &mut s1, &mut d1);
+        assert_eq!(dm0, dm1);
+        for i in 0..4 {
+            assert_eq!(c0[i], c1[i]);
+        }
+        for i in 0..8 {
+            assert_eq!(s0[i], s1[i]);
+            assert_eq!(d0[i], d1[i]);
+        }
+
+        // 64-bit > 2^32 exact parity (the upstream truncation bug regime!)
+        let base_v: u64 = 1000u64;
+        let big: u64 = 1u64 << 33;
+        let xs64: [u64; 6] = [base_v, base_v + big, base_v + (1u64 << 32), base_v + big + 7u64, base_v + 5u64, base_v + (1u64 << 32) + 9u64];
+        let mut c60: [u32; 4] = [0; 4];
+        let mut s60: [u64; 12] = [0; 12];
+        let mut d60: [u64; 6] = [0; 6];
+        let mut c61: [u32; 4] = [0; 4];
+        let mut s61: [u64; 12] = [0; 12];
+        let mut d61: [u64; 6] = [0; 6];
+        let dm60 = wolf_scatter_div_u64(&xs64, base_v, 1u64 << 32, 4, 3, &mut c60, &mut s60, &mut d60);
+        let dm61 = wolf_scatter_shift_u64(&xs64, base_v, 32, 4, 3, &mut c61, &mut s61, &mut d61);
+        assert_eq!(dm60, dm61);
+        for i in 0..4 {
+            assert_eq!(c60[i], c61[i]);
+        }
+        for i in 0..12 {
+            assert_eq!(s60[i], s61[i]);
+        }
+        for i in 0..6 {
+            assert_eq!(d60[i], d61[i]);
+        }
+    }
+}

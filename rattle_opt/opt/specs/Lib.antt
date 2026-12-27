@@ -1,0 +1,7 @@
+-- SPDX-License-Identifier: Unlicense
+-- Re-export `wolfsort_base` specs so `wolfsort_opt` proves exact equality to the same spec.
+
+pub from Rattle.wolfsort_base.specs use
+    U32_MOD, U64_MOD, WolfScatterState, list_sum_nat, wolf_bucket_div_u32, wolf_bucket_div_u64,
+    wolf_is_direct, wolf_scatter_div_u32_spec, wolf_scatter_div_u64_spec, wolf_scatter_step,
+    wolf_target_buckets, wolf_u32_dist, wolf_u64_dist

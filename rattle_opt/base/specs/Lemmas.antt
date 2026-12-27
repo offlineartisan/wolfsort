@@ -1,0 +1,47 @@
+-- SPDX-License-Identifier: Unlicense
+-- Shared Regime A lemmas for `wolfsort_base` and `wolfsort_opt` (0 axioms).
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.wolfsort_base.specs use
+    WolfScatterState, list_sum_nat, wolf_bucket_div_u32, wolf_bucket_div_u64,
+    wolf_scatter_div_u32_spec, wolf_scatter_div_u64_spec, wolf_scatter_step
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length, set
+from native.Nat use mul-le-mul_right
+from std.List use List, [], ◌++◌, ◌∷◌
+from RattleGenerated.Prelude use Some
+from std.Option use some_inj
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+pub wolf_elem_eq_get_or : (xs : List ℕ) (i x : ℕ)
+    → i < length xs → get_elem? xs i ≡ Some x → x ≡ get_or xs i 0
+wolf_elem_eq_get_or xs i x hi h = some_inj.0 (sym h ∙ get_elem?-eq-get_or xs 0 hi)
+
+pub wolf_list_sum_set : (xs : List ℕ) (idx v : ℕ) → idx < length xs
+    → list_sum_nat (set xs idx v) + get_or xs idx 0 ≡ list_sum_nat xs + v
+wolf_list_sum_set [] _ _ h = absurd omega
+wolf_list_sum_set (x ∷ xs) zero v _ = omega
+wolf_list_sum_set (x ∷ xs) (suc idx) v h =
+    let ih = wolf_list_sum_set xs idx v omega in
+    omega only (ih)
+
+pub wolf_scatter_div_u32_append : (xs ys : List ℕ) (mn moduler limit : ℕ) (st : WolfScatterState)
+    → wolf_scatter_div_u32_spec (xs ++ ys) mn moduler limit st
+      ≡ wolf_scatter_div_u32_spec ys mn moduler limit (wolf_scatter_div_u32_spec xs mn moduler limit st)
+wolf_scatter_div_u32_append [] _ _ _ _ _ = refl
+wolf_scatter_div_u32_append (x ∷ xs) ys mn moduler limit st =
+    wolf_scatter_div_u32_append xs ys mn moduler limit
+        (wolf_scatter_step limit x (wolf_bucket_div_u32 x mn moduler) st)
+
+pub wolf_scatter_div_u64_append : (xs ys : List ℕ) (mn moduler limit : ℕ) (st : WolfScatterState)
+    → wolf_scatter_div_u64_spec (xs ++ ys) mn moduler limit st
+      ≡ wolf_scatter_div_u64_spec ys mn moduler limit (wolf_scatter_div_u64_spec xs mn moduler limit st)
+wolf_scatter_div_u64_append [] _ _ _ _ _ = refl
+wolf_scatter_div_u64_append (x ∷ xs) ys mn moduler limit st =
+    wolf_scatter_div_u64_append xs ys mn moduler limit
+        (wolf_scatter_step limit x (wolf_bucket_div_u64 x mn moduler) st)
+
+pub wolf_bucket_slot_lt : (idx buckets c limit : ℕ)
+    → idx < buckets → c < limit → idx * limit + c < buckets * limit
+wolf_bucket_slot_lt idx buckets c limit hidx hc =
+    let hm : suc idx * limit ≤ buckets * limit = mul-le-mul_right limit omega in
+    omega only (hm, hc)

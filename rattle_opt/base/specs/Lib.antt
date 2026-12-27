@@ -1,0 +1,60 @@
+-- SPDX-License-Identifier: Unlicense
+-- Regime A specifications for `scandum/wolfsort` (`wolf_partition`).
+-- Reuses `U32_MOD`, `U64_MOD`, and `list_sum_nat` from `@rattle_dsp_proofs//dsp_core`.
+
+pub from Rattle.dsp_core.specs use U32_MOD, U64_MOD, list_sum_nat
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, leb, ltb, ◌&&◌, ◌∷◌, ◌||◌
+from native.List use get_or, set
+
+pub mod Lemmas
+
+-- Width-matched unsigned wrap-around distance (exact for both unsigned and two's-complement signed).
+abbrev pub wolf_u32_dist : ℕ → ℕ → ℕ
+wolf_u32_dist x mn = (x + U32_MOD - mn) % U32_MOD
+
+abbrev pub wolf_u64_dist : ℕ → ℕ → ℕ
+wolf_u64_dist x mn = (x + U64_MOD - mn) % U64_MOD
+
+-- Bucket index by integer division vs power-of-2 shift.
+abbrev pub wolf_bucket_div_u32 : ℕ → ℕ → ℕ → ℕ
+wolf_bucket_div_u32 x mn moduler = wolf_u32_dist x mn / moduler
+
+abbrev pub wolf_bucket_div_u64 : ℕ → ℕ → ℕ → ℕ
+wolf_bucket_div_u64 x mn moduler = wolf_u64_dist x mn / moduler
+
+-- Bucket-sizing predicate matching `wolf_partition`.
+abbrev pub wolf_target_buckets : ℕ → ℕ
+wolf_target_buckets nmemb = cond (leb nmemb (4 * 65536)) (nmemb / 4) 1024
+
+abbrev pub wolf_is_direct : ℕ → ℕ → Bool
+wolf_is_direct nmemb range =
+    (eqb (range / 65536) 0 && ltb range nmemb) || leb range (nmemb / 4)
+
+-- Single-element bounded-bucket scatter step with overflow drop.
+-- State tuple: (count, swap, dropped, dmemb).
+abbrev pub WolfScatterState : Type 0
+WolfScatterState = List ℕ × List ℕ × List ℕ × ℕ
+
+abbrev pub wolf_scatter_step : ℕ → ℕ → ℕ → WolfScatterState → WolfScatterState
+wolf_scatter_step limit x idx st =
+    let c = get_or st.0 idx 0 in
+    cond (ltb c limit)
+        (set st.0 idx (c + 1), set st.1 (idx * limit + c) x, st.2, st.3)
+        (st.0, st.1, set st.2 st.3 x, st.3 + 1)
+
+-- Full scatter fold using division by `moduler` (for both 32-bit and 64-bit elements).
+abbrev pub wolf_scatter_div_u32_spec :
+    List ℕ → ℕ → ℕ → ℕ → WolfScatterState → WolfScatterState
+wolf_scatter_div_u32_spec [] _ _ _ st = st
+wolf_scatter_div_u32_spec (x ∷ xs) mn moduler limit st =
+    wolf_scatter_div_u32_spec xs mn moduler limit
+        (wolf_scatter_step limit x (wolf_bucket_div_u32 x mn moduler) st)
+
+abbrev pub wolf_scatter_div_u64_spec :
+    List ℕ → ℕ → ℕ → ℕ → WolfScatterState → WolfScatterState
+wolf_scatter_div_u64_spec [] _ _ _ st = st
+wolf_scatter_div_u64_spec (x ∷ xs) mn moduler limit st =
+    wolf_scatter_div_u64_spec xs mn moduler limit
+        (wolf_scatter_step limit x (wolf_bucket_div_u64 x mn moduler) st)

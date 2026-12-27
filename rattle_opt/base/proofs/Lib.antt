@@ -1,0 +1,348 @@
+-- SPDX-License-Identifier: Unlicense
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.wolfsort_base.specs use
+    WolfScatterState, list_sum_nat, wolf_bucket_div_u32, wolf_bucket_div_u64,
+    wolf_scatter_div_u32_spec, wolf_scatter_div_u64_spec, wolf_scatter_step
+from Rattle.wolfsort_base.specs.Lemmas use
+    wolf_bucket_slot_lt, wolf_elem_eq_get_or, wolf_list_sum_set, wolf_scatter_div_u32_append,
+    wolf_scatter_div_u64_append
+from RattleGenerated.Prelude use
+    List, Some, [], cond, false, inl, inr, length, ltb, refl, take, true, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌<◌,
+    ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.Bool use ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-set, set, take-length
+from std.Path use ap, sym, ◌∙◌
+
+use Rattle.wolfsort_base.crate.needs as needs
+
+pub ruleset default_tactic = (
+    auto,
+    length-set,
+    take-length,
+    take_next,
+    wolf_list_sum_set,
+    wolf_scatter_div_u32_append,
+    wolf_scatter_div_u64_append,
+    wolf_bucket_slot_lt
+)
+
+-- ---- wolf_scatter_div_u32 ----
+
+pub wolf_scatter_div_u32-in_bounds-count {𝓁} : needs.wolf_scatter_div_u32-in_bounds-count-goal {𝓁}
+wolf_scatter_div_u32-in_bounds-count known =
+    let inv = known.scatter_div_u32.invariant in
+    let hi : known.scatter_div_u32.i < length known.args.xs.now =
+        omega (known.scatter_div_u32-test.is, known.len-n.ensures.value) in
+    let hx : known.element-xs.value ≡ get_or known.args.xs.now known.scatter_div_u32.i 0 =
+        wolf_elem_eq_get_or known.args.xs.now known.scatter_div_u32.i known.element-xs.value hi known.element-xs.is in
+    let hidx : known.wolf_bucket_index_div_u32-idx.result
+             ≡ wolf_bucket_div_u32 (get_or known.args.xs.now known.scatter_div_u32.i 0) known.args.min known.args.moduler =
+        known.wolf_bucket_index_div_u32-idx.ensures.value
+        ∙ ap (λ v. wolf_bucket_div_u32 v known.args.min known.args.moduler) hx in
+    let hlt = known.requires.6 known.scatter_div_u32.i hi in
+    omega (hidx, hlt, inv.2, known.requires.3)
+
+pub wolf_scatter_div_u32-in_bounds-swap {𝓁} : needs.wolf_scatter_div_u32-in_bounds-swap-goal {𝓁}
+wolf_scatter_div_u32-in_bounds-swap known =
+    let inv = known.scatter_div_u32.invariant in
+    let hi : known.scatter_div_u32.i < length known.args.xs.now =
+        omega (known.scatter_div_u32-test.is, known.len-n.ensures.value) in
+    let hx : known.element-xs.value ≡ get_or known.args.xs.now known.scatter_div_u32.i 0 =
+        wolf_elem_eq_get_or known.args.xs.now known.scatter_div_u32.i known.element-xs.value hi known.element-xs.is in
+    let hidx : known.wolf_bucket_index_div_u32-idx.result
+             ≡ wolf_bucket_div_u32 (get_or known.args.xs.now known.scatter_div_u32.i 0) known.args.min known.args.moduler =
+        known.wolf_bucket_index_div_u32-idx.ensures.value
+        ∙ ap (λ v. wolf_bucket_div_u32 v known.args.min known.args.moduler) hx in
+    let hlt : known.wolf_bucket_index_div_u32-idx.result < known.args.buckets =
+        omega (hidx, known.requires.6 known.scatter_div_u32.i hi) in
+    let hslot = wolf_bucket_slot_lt known.wolf_bucket_index_div_u32-idx.result known.args.buckets
+                  known.element-count.value known.args.limit hlt known.if-c-limit.is in
+    let hmul : known.wolf_bucket_index_div_u32-idx.result * known.lim_u.result
+             ≡ known.wolf_bucket_index_div_u32-idx.result * known.args.limit =
+        ap (λ k. known.wolf_bucket_index_div_u32-idx.result * k) known.lim_u.is in
+    omega (hmul, hslot, inv.3, known.requires.4)
+
+pub wolf_scatter_div_u32-scatter_div_u32-preserved {𝓁} : needs.wolf_scatter_div_u32-scatter_div_u32-preserved-goal {𝓁}
+wolf_scatter_div_u32-scatter_div_u32-preserved known =
+    let inv = known.scatter_div_u32.invariant in
+    let xs = known.args.xs.now in
+    let i0 = known.scatter_div_u32.i in
+    let x = known.element-xs.value in
+    let idx = known.wolf_bucket_index_div_u32-idx.result in
+    let c = known.element-count.value in
+    let cnt = known.scatter_div_u32.count in
+    let swp = known.scatter_div_u32.swap in
+    let drp = known.scatter_div_u32.dropped in
+    let dm = known.scatter_div_u32.dmemb in
+    let mn = known.args.min in
+    let md = known.args.moduler in
+    let lim = known.args.limit in
+    let hi : i0 < length xs = omega (known.scatter_div_u32-test.is, known.len-n.ensures.value) in
+    let hx : x ≡ get_or xs i0 0 = wolf_elem_eq_get_or xs i0 x hi known.element-xs.is in
+    let hidx_lt : idx < length cnt =
+        let hlt = known.requires.6 i0 hi in
+        omega (known.wolf_bucket_index_div_u32-idx.ensures.value, ap (λ v. wolf_bucket_div_u32 v mn md) hx, hlt, inv.2, known.requires.3) in
+    let hc : c ≡ get_or cnt idx 0 = wolf_elem_eq_get_or cnt idx c hidx_lt known.element-count.is in
+    let htake : take known.i.result xs ≡ take i0 xs ++ [ x ] =
+        ap (λ k. take k xs) known.i.is ∙ take_next xs i0 known.element-xs.is in
+    let hfold : wolf_scatter_div_u32_spec (take known.i.result xs) mn md lim (known.args.count.old, known.args.swap.old, known.args.dropped.old, 0)
+              ≡ wolf_scatter_step lim x (wolf_bucket_div_u32 x mn md) (cnt, swp, drp, dm) =
+        ap (λ l. wolf_scatter_div_u32_spec l mn md lim (known.args.count.old, known.args.swap.old, known.args.dropped.old, 0)) htake
+        ∙ wolf_scatter_div_u32_append (take i0 xs) [ x ] mn md lim (known.args.count.old, known.args.swap.old, known.args.dropped.old, 0)
+        ∙ ap (wolf_scatter_step lim x (wolf_bucket_div_u32 x mn md)) (sym inv.5) in
+    let hstep_idx : wolf_scatter_step lim x (wolf_bucket_div_u32 x mn md) (cnt, swp, drp, dm)
+                  ≡ wolf_scatter_step lim x idx (cnt, swp, drp, dm) =
+        ap (λ k. wolf_scatter_step lim x k (cnt, swp, drp, dm)) (sym known.wolf_bucket_index_div_u32-idx.ensures.value) in
+    let hst0 = hfold ∙ hstep_idx in
+    elim known.if-c-limit.branch [
+      inl way ↦
+        let hltb : ltb (get_or cnt idx 0) lim ≡ true =
+            (ltb-eq-true_iff (get_or cnt idx 0) lim).1 (omega (hc, way.if-c-limit.is)) in
+        let hstep : wolf_scatter_step lim x idx (cnt, swp, drp, dm)
+                  ≡ (set cnt idx (c + 1), set swp (idx * lim + c) x, drp, dm) =
+            ap (λ b. cond b (set cnt idx (get_or cnt idx 0 + 1), set swp (idx * lim + get_or cnt idx 0) x, drp, dm) (cnt, swp, set drp dm x, dm + 1)) hltb
+            ∙ ap (λ v. (set cnt idx (v + 1), set swp (idx * lim + v) x, drp, dm)) (sym hc) in
+        let hstate : (known.if-c-limit.count, known.if-c-limit.swap, known.if-c-limit.dropped, known.if-c-limit.dmemb)
+                   ≡ wolf_scatter_div_u32_spec (take known.i.result xs) mn md lim (known.args.count.old, known.args.swap.old, known.args.dropped.old, 0) =
+            (λ j. (way.count-is j, (way.swap-is ∙ ap (λ k. set swp (idx * k + c) x) known.lim_u.is) j, way.dropped-is j, way.dmemb-is j))
+            ∙ sym (hst0 ∙ hstep) in
+        let hsum : list_sum_nat known.if-c-limit.count + known.if-c-limit.dmemb ≡ list_sum_nat known.args.count.old + known.i.result =
+            let hs = wolf_list_sum_set cnt idx (c + 1) hidx_lt in
+            let hcs = ap list_sum_nat way.count-is in
+            omega (hcs, way.dmemb-is, hs, hc, inv.6, known.i.is) in
+        let hkeep : ((b : ℕ) → b < known.args.buckets → get_or known.args.count.old b 0 ≡ 0)
+                  → 0 < known.i.result → known.if-c-limit.dmemb < known.i.result =
+            λ _ _. omega (way.dmemb-is, inv.1, known.i.is) in
+        (omega (known.i.is, hi),
+         omega (way.dmemb-is, inv.1, known.i.is),
+         known.if-c-limit.count-keeps_length ∙ inv.2,
+         known.if-c-limit.swap-keeps_length ∙ inv.3,
+         known.if-c-limit.dropped-keeps_length ∙ inv.4,
+         hstate, hsum, hkeep)
+    | inr way ↦
+        let hltb : ltb (get_or cnt idx 0) lim ≡ false =
+            (ltb-eq-false_iff (get_or cnt idx 0) lim).1 (omega (hc, way.if-c-limit.is)) in
+        let hstep : wolf_scatter_step lim x idx (cnt, swp, drp, dm)
+                  ≡ (cnt, swp, set drp dm x, dm + 1) =
+            ap (λ b. cond b (set cnt idx (get_or cnt idx 0 + 1), set swp (idx * lim + get_or cnt idx 0) x, drp, dm) (cnt, swp, set drp dm x, dm + 1)) hltb in
+        let hstate : (known.if-c-limit.count, known.if-c-limit.swap, known.if-c-limit.dropped, known.if-c-limit.dmemb)
+                   ≡ wolf_scatter_div_u32_spec (take known.i.result xs) mn md lim (known.args.count.old, known.args.swap.old, known.args.dropped.old, 0) =
+            (λ j. (way.count-is j, way.swap-is j, way.dropped-is j, (way.dmemb-is ∙ way.dmemb.is) j))
+            ∙ sym (hst0 ∙ hstep) in
+        let hsum : list_sum_nat known.if-c-limit.count + known.if-c-limit.dmemb ≡ list_sum_nat known.args.count.old + known.i.result =
+            let hcs = ap list_sum_nat way.count-is in
+            omega (hcs, way.dmemb-is, way.dmemb.is, inv.6, known.i.is) in
+        let hkeep : ((b : ℕ) → b < known.args.buckets → get_or known.args.count.old b 0 ≡ 0)
+                  → 0 < known.i.result → known.if-c-limit.dmemb < known.i.result =
+            λ hzero _.
+              let cz : (i0 ≡ 0) ⊎ (0 < i0) = omega in
+              elim cz [
+                inl hi0 ↦
+                  let hcnt_eq : cnt ≡ known.args.count.old =
+                      ap (λ s. s.0) (inv.5 ∙ ap (λ k. wolf_scatter_div_u32_spec (take k xs) mn md lim (known.args.count.old, known.args.swap.old, known.args.dropped.old, 0)) hi0) in
+                  let hc0 : c ≡ 0 = hc ∙ ap (λ l. get_or l idx 0) hcnt_eq ∙ hzero idx (omega (hidx_lt, inv.2, known.requires.3)) in
+                  absurd (omega (hc0, way.if-c-limit.is, known.requires.2))
+              | inr hipos ↦
+                  let hprev = inv.7 hzero hipos in
+                  omega (hprev, way.dmemb-is, way.dmemb.is, known.i.is)
+              ] in
+        (omega (known.i.is, hi),
+         omega (way.dmemb-is, way.dmemb.is, inv.1, known.i.is),
+         known.if-c-limit.count-keeps_length ∙ inv.2,
+         known.if-c-limit.swap-keeps_length ∙ inv.3,
+         known.if-c-limit.dropped-keeps_length ∙ inv.4,
+         hstate, hsum, hkeep)
+    ]
+
+pub wolf_scatter_div_u32-returns-clause-state {𝓁} : needs.wolf_scatter_div_u32-returns-clause-state-goal {𝓁}
+wolf_scatter_div_u32-returns-clause-state known =
+    let inv = known.scatter_div_u32.invariant in
+    let heq : known.scatter_div_u32.i ≡ length known.args.xs.now =
+        omega (inv.0, known.scatter_div_u32-test.is, known.len-n.ensures.value) in
+    let htake : take known.scatter_div_u32.i known.args.xs.now ≡ known.args.xs.now =
+        ap (λ k. take k known.args.xs.now) heq ∙ take-length known.args.xs.now in
+    (λ j. (known.end-count j, known.end-swap j, known.end-dropped j, known.scatter_div_u32.dmemb))
+    ∙ inv.5
+    ∙ ap (λ l. wolf_scatter_div_u32_spec l known.args.min known.args.moduler known.args.limit (known.args.count.old, known.args.swap.old, known.args.dropped.old, 0)) htake
+
+-- ---- wolf_scatter_div_u64 ----
+
+pub wolf_scatter_div_u64-in_bounds-count {𝓁} : needs.wolf_scatter_div_u64-in_bounds-count-goal {𝓁}
+wolf_scatter_div_u64-in_bounds-count known =
+    let inv = known.scatter_div_u64.invariant in
+    let hi : known.scatter_div_u64.i < length known.args.xs.now =
+        omega (known.scatter_div_u64-test.is, known.len-n.ensures.value) in
+    let hx : known.element-xs.value ≡ get_or known.args.xs.now known.scatter_div_u64.i 0 =
+        wolf_elem_eq_get_or known.args.xs.now known.scatter_div_u64.i known.element-xs.value hi known.element-xs.is in
+    let hidx : known.wolf_bucket_index_div_u64-idx.result
+             ≡ wolf_bucket_div_u64 (get_or known.args.xs.now known.scatter_div_u64.i 0) known.args.min known.args.moduler =
+        known.wolf_bucket_index_div_u64-idx.ensures.value
+        ∙ ap (λ v. wolf_bucket_div_u64 v known.args.min known.args.moduler) hx in
+    let hlt = known.requires.6 known.scatter_div_u64.i hi in
+    omega (hidx, hlt, inv.2, known.requires.3)
+
+pub wolf_scatter_div_u64-in_bounds-swap {𝓁} : needs.wolf_scatter_div_u64-in_bounds-swap-goal {𝓁}
+wolf_scatter_div_u64-in_bounds-swap known =
+    let inv = known.scatter_div_u64.invariant in
+    let hi : known.scatter_div_u64.i < length known.args.xs.now =
+        omega (known.scatter_div_u64-test.is, known.len-n.ensures.value) in
+    let hx : known.element-xs.value ≡ get_or known.args.xs.now known.scatter_div_u64.i 0 =
+        wolf_elem_eq_get_or known.args.xs.now known.scatter_div_u64.i known.element-xs.value hi known.element-xs.is in
+    let hidx : known.wolf_bucket_index_div_u64-idx.result
+             ≡ wolf_bucket_div_u64 (get_or known.args.xs.now known.scatter_div_u64.i 0) known.args.min known.args.moduler =
+        known.wolf_bucket_index_div_u64-idx.ensures.value
+        ∙ ap (λ v. wolf_bucket_div_u64 v known.args.min known.args.moduler) hx in
+    let hlt : known.wolf_bucket_index_div_u64-idx.result < known.args.buckets =
+        omega (hidx, known.requires.6 known.scatter_div_u64.i hi) in
+    let hslot = wolf_bucket_slot_lt known.wolf_bucket_index_div_u64-idx.result known.args.buckets
+                  known.element-count.value known.args.limit hlt known.if-c-limit.is in
+    let hmul : known.wolf_bucket_index_div_u64-idx.result * known.lim_u.result
+             ≡ known.wolf_bucket_index_div_u64-idx.result * known.args.limit =
+        ap (λ k. known.wolf_bucket_index_div_u64-idx.result * k) known.lim_u.is in
+    omega (hmul, hslot, inv.3, known.requires.4)
+
+pub wolf_scatter_div_u64-overflow_mul-idx {𝓁} : needs.wolf_scatter_div_u64-overflow_mul-idx-goal {𝓁}
+wolf_scatter_div_u64-overflow_mul-idx known =
+    let hi : known.scatter_div_u64.i < length known.args.xs.now =
+        omega (known.scatter_div_u64-test.is, known.len-n.ensures.value) in
+    let hx : known.element-xs.value ≡ get_or known.args.xs.now known.scatter_div_u64.i 0 =
+        wolf_elem_eq_get_or known.args.xs.now known.scatter_div_u64.i known.element-xs.value hi known.element-xs.is in
+    let hidx : known.wolf_bucket_index_div_u64-idx.result
+             ≡ wolf_bucket_div_u64 (get_or known.args.xs.now known.scatter_div_u64.i 0) known.args.min known.args.moduler =
+        known.wolf_bucket_index_div_u64-idx.ensures.value
+        ∙ ap (λ v. wolf_bucket_div_u64 v known.args.min known.args.moduler) hx in
+    let hlt : known.wolf_bucket_index_div_u64-idx.result < known.args.buckets =
+        omega (hidx, known.requires.6 known.scatter_div_u64.i hi) in
+    let hslot = wolf_bucket_slot_lt known.wolf_bucket_index_div_u64-idx.result known.args.buckets
+                  known.element-count.value known.args.limit hlt known.if-c-limit.is in
+    let hmul : known.wolf_bucket_index_div_u64-idx.result * known.lim_u.result
+             ≡ known.wolf_bucket_index_div_u64-idx.result * known.args.limit =
+        ap (λ k. known.wolf_bucket_index_div_u64-idx.result * k) known.lim_u.is in
+    omega (hmul, hslot, known.requires.4, known.ranges.swap-length)
+
+pub wolf_scatter_div_u64-overflow_add-idx {𝓁} : needs.wolf_scatter_div_u64-overflow_add-idx-goal {𝓁}
+wolf_scatter_div_u64-overflow_add-idx known =
+    let hi : known.scatter_div_u64.i < length known.args.xs.now =
+        omega (known.scatter_div_u64-test.is, known.len-n.ensures.value) in
+    let hx : known.element-xs.value ≡ get_or known.args.xs.now known.scatter_div_u64.i 0 =
+        wolf_elem_eq_get_or known.args.xs.now known.scatter_div_u64.i known.element-xs.value hi known.element-xs.is in
+    let hidx : known.wolf_bucket_index_div_u64-idx.result
+             ≡ wolf_bucket_div_u64 (get_or known.args.xs.now known.scatter_div_u64.i 0) known.args.min known.args.moduler =
+        known.wolf_bucket_index_div_u64-idx.ensures.value
+        ∙ ap (λ v. wolf_bucket_div_u64 v known.args.min known.args.moduler) hx in
+    let hlt : known.wolf_bucket_index_div_u64-idx.result < known.args.buckets =
+        omega (hidx, known.requires.6 known.scatter_div_u64.i hi) in
+    let hslot = wolf_bucket_slot_lt known.wolf_bucket_index_div_u64-idx.result known.args.buckets
+                  known.element-count.value known.args.limit hlt known.if-c-limit.is in
+    let hmul : known.wolf_bucket_index_div_u64-idx.result * known.lim_u.result
+             ≡ known.wolf_bucket_index_div_u64-idx.result * known.args.limit =
+        ap (λ k. known.wolf_bucket_index_div_u64-idx.result * k) known.lim_u.is in
+    omega (hmul, hslot, known.requires.4, known.ranges.swap-length)
+
+pub wolf_scatter_div_u64-scatter_div_u64-preserved {𝓁} : needs.wolf_scatter_div_u64-scatter_div_u64-preserved-goal {𝓁}
+wolf_scatter_div_u64-scatter_div_u64-preserved known =
+    let inv = known.scatter_div_u64.invariant in
+    let xs = known.args.xs.now in
+    let i0 = known.scatter_div_u64.i in
+    let x = known.element-xs.value in
+    let idx = known.wolf_bucket_index_div_u64-idx.result in
+    let c = known.element-count.value in
+    let cnt = known.scatter_div_u64.count in
+    let swp = known.scatter_div_u64.swap in
+    let drp = known.scatter_div_u64.dropped in
+    let dm = known.scatter_div_u64.dmemb in
+    let mn = known.args.min in
+    let md = known.args.moduler in
+    let lim = known.args.limit in
+    let hi : i0 < length xs = omega (known.scatter_div_u64-test.is, known.len-n.ensures.value) in
+    let hx : x ≡ get_or xs i0 0 = wolf_elem_eq_get_or xs i0 x hi known.element-xs.is in
+    let hidx_lt : idx < length cnt =
+        let hlt = known.requires.6 i0 hi in
+        omega (known.wolf_bucket_index_div_u64-idx.ensures.value, ap (λ v. wolf_bucket_div_u64 v mn md) hx, hlt, inv.2, known.requires.3) in
+    let hc : c ≡ get_or cnt idx 0 = wolf_elem_eq_get_or cnt idx c hidx_lt known.element-count.is in
+    let htake : take known.i.result xs ≡ take i0 xs ++ [ x ] =
+        ap (λ k. take k xs) known.i.is ∙ take_next xs i0 known.element-xs.is in
+    let hfold : wolf_scatter_div_u64_spec (take known.i.result xs) mn md lim (known.args.count.old, known.args.swap.old, known.args.dropped.old, 0)
+              ≡ wolf_scatter_step lim x (wolf_bucket_div_u64 x mn md) (cnt, swp, drp, dm) =
+        ap (λ l. wolf_scatter_div_u64_spec l mn md lim (known.args.count.old, known.args.swap.old, known.args.dropped.old, 0)) htake
+        ∙ wolf_scatter_div_u64_append (take i0 xs) [ x ] mn md lim (known.args.count.old, known.args.swap.old, known.args.dropped.old, 0)
+        ∙ ap (wolf_scatter_step lim x (wolf_bucket_div_u64 x mn md)) (sym inv.5) in
+    let hstep_idx : wolf_scatter_step lim x (wolf_bucket_div_u64 x mn md) (cnt, swp, drp, dm)
+                  ≡ wolf_scatter_step lim x idx (cnt, swp, drp, dm) =
+        ap (λ k. wolf_scatter_step lim x k (cnt, swp, drp, dm)) (sym known.wolf_bucket_index_div_u64-idx.ensures.value) in
+    let hst0 = hfold ∙ hstep_idx in
+    elim known.if-c-limit.branch [
+      inl way ↦
+        let hltb : ltb (get_or cnt idx 0) lim ≡ true =
+            (ltb-eq-true_iff (get_or cnt idx 0) lim).1 (omega (hc, way.if-c-limit.is)) in
+        let hstep : wolf_scatter_step lim x idx (cnt, swp, drp, dm)
+                  ≡ (set cnt idx (c + 1), set swp (idx * lim + c) x, drp, dm) =
+            ap (λ b. cond b (set cnt idx (get_or cnt idx 0 + 1), set swp (idx * lim + get_or cnt idx 0) x, drp, dm) (cnt, swp, set drp dm x, dm + 1)) hltb
+            ∙ ap (λ v. (set cnt idx (v + 1), set swp (idx * lim + v) x, drp, dm)) (sym hc) in
+        let hstate : (known.if-c-limit.count, known.if-c-limit.swap, known.if-c-limit.dropped, known.if-c-limit.dmemb)
+                   ≡ wolf_scatter_div_u64_spec (take known.i.result xs) mn md lim (known.args.count.old, known.args.swap.old, known.args.dropped.old, 0) =
+            (λ j. (way.count-is j, (way.swap-is ∙ ap (λ k. set swp (idx * k + c) x) known.lim_u.is) j, way.dropped-is j, way.dmemb-is j))
+            ∙ sym (hst0 ∙ hstep) in
+        let hsum : list_sum_nat known.if-c-limit.count + known.if-c-limit.dmemb ≡ list_sum_nat known.args.count.old + known.i.result =
+            let hs = wolf_list_sum_set cnt idx (c + 1) hidx_lt in
+            let hcs = ap list_sum_nat way.count-is in
+            omega (hcs, way.dmemb-is, hs, hc, inv.6, known.i.is) in
+        let hkeep : ((b : ℕ) → b < known.args.buckets → get_or known.args.count.old b 0 ≡ 0)
+                  → 0 < known.i.result → known.if-c-limit.dmemb < known.i.result =
+            λ _ _. omega (way.dmemb-is, inv.1, known.i.is) in
+        (omega (known.i.is, hi),
+         omega (way.dmemb-is, inv.1, known.i.is),
+         known.if-c-limit.count-keeps_length ∙ inv.2,
+         known.if-c-limit.swap-keeps_length ∙ inv.3,
+         known.if-c-limit.dropped-keeps_length ∙ inv.4,
+         hstate, hsum, hkeep)
+    | inr way ↦
+        let hltb : ltb (get_or cnt idx 0) lim ≡ false =
+            (ltb-eq-false_iff (get_or cnt idx 0) lim).1 (omega (hc, way.if-c-limit.is)) in
+        let hstep : wolf_scatter_step lim x idx (cnt, swp, drp, dm)
+                  ≡ (cnt, swp, set drp dm x, dm + 1) =
+            ap (λ b. cond b (set cnt idx (get_or cnt idx 0 + 1), set swp (idx * lim + get_or cnt idx 0) x, drp, dm) (cnt, swp, set drp dm x, dm + 1)) hltb in
+        let hstate : (known.if-c-limit.count, known.if-c-limit.swap, known.if-c-limit.dropped, known.if-c-limit.dmemb)
+                   ≡ wolf_scatter_div_u64_spec (take known.i.result xs) mn md lim (known.args.count.old, known.args.swap.old, known.args.dropped.old, 0) =
+            (λ j. (way.count-is j, way.swap-is j, way.dropped-is j, (way.dmemb-is ∙ way.dmemb.is) j))
+            ∙ sym (hst0 ∙ hstep) in
+        let hsum : list_sum_nat known.if-c-limit.count + known.if-c-limit.dmemb ≡ list_sum_nat known.args.count.old + known.i.result =
+            let hcs = ap list_sum_nat way.count-is in
+            omega (hcs, way.dmemb-is, way.dmemb.is, inv.6, known.i.is) in
+        let hkeep : ((b : ℕ) → b < known.args.buckets → get_or known.args.count.old b 0 ≡ 0)
+                  → 0 < known.i.result → known.if-c-limit.dmemb < known.i.result =
+            λ hzero _.
+              let cz : (i0 ≡ 0) ⊎ (0 < i0) = omega in
+              elim cz [
+                inl hi0 ↦
+                  let hcnt_eq : cnt ≡ known.args.count.old =
+                      ap (λ s. s.0) (inv.5 ∙ ap (λ k. wolf_scatter_div_u64_spec (take k xs) mn md lim (known.args.count.old, known.args.swap.old, known.args.dropped.old, 0)) hi0) in
+                  let hc0 : c ≡ 0 = hc ∙ ap (λ l. get_or l idx 0) hcnt_eq ∙ hzero idx (omega (hidx_lt, inv.2, known.requires.3)) in
+                  absurd (omega (hc0, way.if-c-limit.is, known.requires.2))
+              | inr hipos ↦
+                  let hprev = inv.7 hzero hipos in
+                  omega (hprev, way.dmemb-is, way.dmemb.is, known.i.is)
+              ] in
+        (omega (known.i.is, hi),
+         omega (way.dmemb-is, way.dmemb.is, inv.1, known.i.is),
+         known.if-c-limit.count-keeps_length ∙ inv.2,
+         known.if-c-limit.swap-keeps_length ∙ inv.3,
+         known.if-c-limit.dropped-keeps_length ∙ inv.4,
+         hstate, hsum, hkeep)
+    ]
+
+pub wolf_scatter_div_u64-returns-clause-state {𝓁} : needs.wolf_scatter_div_u64-returns-clause-state-goal {𝓁}
+wolf_scatter_div_u64-returns-clause-state known =
+    let inv = known.scatter_div_u64.invariant in
+    let heq : known.scatter_div_u64.i ≡ length known.args.xs.now =
+        omega (inv.0, known.scatter_div_u64-test.is, known.len-n.ensures.value) in
+    let htake : take known.scatter_div_u64.i known.args.xs.now ≡ known.args.xs.now =
+        ap (λ k. take k known.args.xs.now) heq ∙ take-length known.args.xs.now in
+    (λ j. (known.end-count j, known.end-swap j, known.end-dropped j, known.scatter_div_u64.dmemb))
+    ∙ inv.5
+    ∙ ap (λ l. wolf_scatter_div_u64_spec l known.args.min known.args.moduler known.args.limit (known.args.count.old, known.args.swap.old, known.args.dropped.old, 0)) htake
