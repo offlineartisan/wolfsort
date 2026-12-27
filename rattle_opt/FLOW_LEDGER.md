@@ -32,3 +32,25 @@
 
 ## Step 3: Native Backport, Verification & Benchmarks
 - Pending full interleaved CPU-0 benchmarks, planted-bug checks, stack frame check, and ASan+UBSan regression suite.
+
+## Step 3: Native Backport, Verification & Benchmarks (`fix/wolf-partition-width-and-shift`)
+- **Files changed:** `src/wolfsort.c`, `src/wolfsort.h`, `src/test_wolfsort.c`.
+- **Red -> Green regression test (`src/test_wolfsort.c`):**
+  - Unmodified `upstream/master` (`ec498380`): `FAIL u64 truncation test n=200 span=8589946937` (exit 1); also individual ASan/UBSan failures on signed `int32` overflow, `short`/`char` signed range wrap, and `uint32` zero-limit heap-buffer-underflow.
+  - Patched `fix/wolf-partition-width-and-shift`: PASS under `gcc -O2 -fsanitize=address,undefined`, `clang -O2 -fsanitize=address,undefined`, `g++ -O2 -fsanitize=address,undefined`, `gcc -O3`, `clang -O3`.
+  - Upstream `src/bench.c` compiles cleanly under `gcc -O3`, `clang -O3`, `g++ -O3` and validates cleanly (`./bench 5000 1 1 12345`: 0 sort/validate errors).
+- **Native planted-bug checks (4/4 caught):**
+  - A (32-bit cast truncation): `FAIL u64 truncation test n=200 span=8589946937` (exit 1)
+  - B (removed `range < nmemb` & `dmemb < nmemb` guards): `AddressSanitizer: heap-buffer-overflow` (exit 1)
+  - C (`>> (shift + 1)`): `FAIL 8-bit full range n=1000` (exit 1)
+  - D (signed `max - min`): `UBSan runtime error: signed integer overflow` (exit 1)
+- **Stack usage & code size (`gcc -O3 -fstack-usage`):**
+  - `wolf_partition_{int32,uint32,int64,uint64}` stack: 176 B -> 176 B (0 B delta); `wolf_partition8`: 160 B -> 160 B; `wolf_partition16`: 160 B -> 176 B (+16 B).
+  - Symbol size: `wolf_partition_uint32` 1424 -> 1408 B (-16 B); `wolf_partition_uint64` 1441 -> 1424 B (-17 B).
+- **Pinned CPU-0 interleaved A/B benchmarks (AMD Ryzen 9 7900X3D, x86-64 Linux, 30 rounds after warmup; 20 rounds for n=1M):**
+  - 64-bit random (`bench.c` generator, `n=10,000`): GCC 16.2.1 `-O3` 117.01 us -> 46.28 us (2.53x median; min 113.36 -> 44.96 us); Clang 23.1.5 `-O3` 88.56 us -> 38.87 us (2.28x median; min 87.41 -> 37.36 us).
+  - 64-bit random (`n=100,000`): GCC min 1467.52 us -> 588.77 us (2.49x); Clang min 1079.91 us -> 457.94 us (2.36x, paired median 2.33x).
+  - 64-bit random (`n=1,000,000`): GCC 50.58 ms -> 22.62 ms (2.24x); Clang 37.28 ms -> 18.29 ms (2.04x).
+  - 64-bit `random % 100` (`n=100,000`): GCC 254.66 us -> 179.81 us (1.42x); Clang 139.65 us -> 140.75 us (0.99x).
+  - 32-bit `random % 100` (`n=100,000`): GCC 213.68 us -> 162.96 us (1.31x); Clang 127.35 us -> 131.35 us (0.97x).
+  - 32-bit random 31-bit (`n=100,000`): GCC 605.38 us -> 604.05 us (1.00x); Clang 471.54 us -> 466.69 us (1.01x).
